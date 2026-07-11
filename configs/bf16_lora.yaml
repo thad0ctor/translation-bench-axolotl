@@ -1,0 +1,68 @@
+# Arm A — bf16_lora
+#
+# Standard BF16 LoRA baseline on Qwen/Qwen3-30B-A3B. No SonicMoE, no NVFP4, no
+# KernelsPlugin — just the external benchmark_api plugin (axolotl PR #3818). A plain LoRA
+# adapter can be loaded on top of the base during training, so the eval server evaluates
+# base+adapter at every save AND at train_end, giving us the quality curve.
+
+# bf16 Qwen3-30B-A3B (qwen3_moe, 128 experts) — same base as the NVFP4 arm, differing only
+# in precision, so bf16-vs-NVFP4 is apples-to-apples. Point at a local copy to skip the
+# download by editing this line (or override via BF16_BASE_MODEL for the scripts).
+base_model: Qwen/Qwen3-30B-A3B
+
+plugins:
+  - axolotl.integrations.benchmark_api.BenchmarkAPIPlugin
+
+chat_template: qwen3
+datasets:
+  - path: data/train.jsonl
+    type: chat_template
+    field_messages: messages
+    message_property_mappings:
+      role: role
+      content: content
+    roles_to_train: ["assistant"]
+dataset_prepared_path: last_run_prepared
+val_set_size: 0
+output_dir: ./outputs/bf16_lora
+
+sequence_len: 2048
+# Disabled: the local checkpoint's config.json carries a nonstandard 3-part `auto_map`
+# that trips axolotl's multipack patcher (get_class_from_dynamic_module) on transformers 5.9.
+# Packing is only a throughput optimization; negligible for 863 short examples.
+sample_packing: false
+attn_implementation: flash_attention_2
+
+adapter: lora
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+micro_batch_size: 1
+gradient_accumulation_steps: 1
+num_epochs: 1
+optimizer: adamw_torch_fused
+lr_scheduler: cosine
+learning_rate: 0.0002
+warmup_ratio: 0.1
+bf16: auto
+tf32: true
+gradient_checkpointing: true
+
+logging_steps: 1
+saves_per_epoch: 1
+
+benchmark_api:
+  endpoint: http://127.0.0.1:8765/eval
+  execution_mode: async
+  poll_interval_steps: 10
+  run_on: [save, train_end]
+  timeout_sec: 3600
+  fail_training_on_error: false
+  early_stopping:
+    enabled: true
+    metric: eval/tir/cer_mean
+    mode: lower
+    patience: 3
+    min_delta: 0.002

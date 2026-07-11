@@ -1,0 +1,28 @@
+# training / eval artifacts
+outputs/
+results/
+last_run_prepared/
+
+# built training data (regenerate with `make data`)
+data/train.jsonl
+
+# secrets / local env
+.env
+
+# server runtime
+.server.pid
+.server.log
+
+# python
+__pycache__/
+*.pyc
+
+# experiment tracking / venvs
+wandb/
+.venv/
+
+# scratch working files from the investigation (not part of the harness)
+.*.log
+.*.sh
+.*.py
+.smoke_run.log

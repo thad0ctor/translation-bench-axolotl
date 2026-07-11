@@ -1,0 +1,73 @@
+# Arm B — nvfp4_merge_aware
+#
+# Merge-aware NVFP4 LoRA for SonicMoE (axolotl PR #3822) on workstation Blackwell
+# (sm_120). Trains a LoRA with fake-quant in the forward pass so the adapter merges
+# losslessly back into the NVFP4 checkpoint. Because a merge-aware adapter CANNOT be
+# loaded on top of the base for eval (it must be merged first), the benchmark_api plugin
+# only runs on train_end here — the eval server merges then loads the merged NVFP4 dir.
+#
+# Expected on sm_120: SonicMoE's native W4A4 CUTLASS GEMM does not compile (datacenter
+# SM100/B200 only) and a W4A16 fallback engages. Preflight records this.
+
+base_model: nvidia/Qwen3-30B-A3B-NVFP4
+
+plugins:
+  - axolotl.integrations.kernels.KernelsPlugin
+  - axolotl.integrations.benchmark_api.BenchmarkAPIPlugin
+
+use_sonicmoe: true
+nvfp4_merge_aware: true
+strict: false
+
+chat_template: qwen3
+datasets:
+  - path: data/train.jsonl
+    type: chat_template
+    field_messages: messages
+    message_property_mappings:
+      role: role
+      content: content
+    roles_to_train: ["assistant"]
+dataset_prepared_path: last_run_prepared
+val_set_size: 0
+output_dir: ./outputs/nvfp4_merge_aware
+
+sequence_len: 2048
+sample_packing: true
+attn_implementation: flash_attention_2
+
+adapter: lora
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj]
+lora_target_parameters:
+  - experts.gate_up_proj
+  - experts.down_proj
+
+micro_batch_size: 1
+gradient_accumulation_steps: 1
+num_epochs: 1
+optimizer: adamw_torch_fused
+lr_scheduler: cosine
+learning_rate: 0.0002
+warmup_ratio: 0.1
+bf16: auto
+tf32: true
+gradient_checkpointing: true
+
+logging_steps: 1
+saves_per_epoch: 1
+
+# The plugin stays registered (validates it coexists with KernelsPlugin), but in-loop eval
+# is OFF for the NVFP4 arm: the transformers-based eval server cannot load a modelopt NVFP4
+# checkpoint, and merge-aware adapters must be merged first anyway. The authoritative NVFP4
+# numbers come from the standalone vLLM eval in scripts/run_nvfp4.sh (--engine vllm). See
+# docs/HANDOFF.md for how to wire the server through vLLM if you want in-loop NVFP4 eval.
+benchmark_api:
+  endpoint: http://127.0.0.1:8765/eval
+  execution_mode: async
+  poll_interval_steps: 10
+  run_on: []
+  timeout_sec: 3600
+  fail_training_on_error: false

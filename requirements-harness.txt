@@ -1,0 +1,11 @@
+# Harness deps — the LIGHT extras that eval/ and server/ add ON TOP of the axolotl venv.
+# Install into the axolotl venv:  make setup   (uv pip install -p $AXOLOTL_PYTHON -r ...)
+#
+# NOTE: torch / transformers / peft / accelerate are intentionally NOT listed here — they
+# already come from the axolotl install, and re-pinning them would risk breaking that env.
+
+jiwer>=4.0          # CER (primary metric), word/char error rates
+sacrebleu>=2.4      # chrF, chrF++, spBLEU (tokenize="flores200")
+datasets>=2.19      # load google/smol + gated openlanguagedata/flores_plus (kept loose:
+                    # axolotl already pins datasets; this is a compatible floor, not a bump)
+requests            # eval server HTTP client / preflight HF reachability check

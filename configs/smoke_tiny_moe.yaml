@@ -1,0 +1,59 @@
+# Smoke test — config parsing + plugin load + server handshake
+#
+# Purpose: validate that the axolotl config parses, the benchmark_api plugin loads, and the
+# eval server handshake works END TO END *without* needing NVFP4, SonicMoE, or a 30B model
+# on GPU. Uses a tiny random Qwen3-MoE and only 2 steps. This is NOT a quality run — the
+# numbers are meaningless; it only proves the wiring. Run `make smoke`.
+#
+# The smoke script writes an 8-row data/train.jsonl mini set before invoking this config.
+
+base_model: tiny-random/qwen3-moe
+
+plugins:
+  - axolotl.integrations.benchmark_api.BenchmarkAPIPlugin
+
+chat_template: qwen3
+datasets:
+  - path: data/train.jsonl
+    type: chat_template
+    field_messages: messages
+    message_property_mappings:
+      role: role
+      content: content
+    roles_to_train: ["assistant"]
+dataset_prepared_path: last_run_prepared
+val_set_size: 0
+output_dir: ./outputs/smoke
+
+sequence_len: 256
+sample_packing: false
+
+adapter: lora
+lora_r: 8
+lora_alpha: 16
+lora_dropout: 0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj]
+
+micro_batch_size: 1
+gradient_accumulation_steps: 1
+num_epochs: 1
+max_steps: 2
+optimizer: adamw_torch_fused
+lr_scheduler: cosine
+learning_rate: 0.0002
+warmup_ratio: 0.1
+bf16: auto
+tf32: true
+gradient_checkpointing: true
+
+logging_steps: 1
+saves_per_epoch: 1
+
+benchmark_api:
+  endpoint: http://127.0.0.1:8765/eval
+  execution_mode: async
+  poll_interval_steps: 10
+  run_on: [save, train_end]
+  timeout_sec: 3600
+  fail_training_on_error: false
+  # No early_stopping for the smoke test — 2 steps has nothing to stop early on.
